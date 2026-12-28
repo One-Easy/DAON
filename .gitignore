@@ -222,3 +222,6 @@ __marimo__/
 # DAON
 data/raw/
 data/processed/
+backups/
+*.dump
+*.dump.sha256
