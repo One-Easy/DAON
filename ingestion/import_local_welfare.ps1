@@ -18,6 +18,7 @@ if ($Provider -eq 'national') {
 $files = @(Get-ChildItem -LiteralPath $InputDirectory -Filter 'detail-*.xml' -File | Sort-Object Name)
 if ($files.Count -eq 0) { throw 'No detail XML files found in InputDirectory.' }
 $seenIds = [System.Collections.Generic.HashSet[string]]::new()
+# 상세 응답에 없는 출처 링크는 목록에서 서비스 ID로 조회
 $sourceLinks = @{}
 foreach ($listFile in Get-ChildItem -LiteralPath $InputDirectory -Filter 'list-*.xml' -File) {
     [xml]$listXml = Get-Content -Raw -Encoding UTF8 -LiteralPath $listFile.FullName
@@ -73,7 +74,7 @@ if ($ValidateOnly) {
     return
 }
 
-# Base64 transports source text without interpolating it into SQL literals.
+# 원문 속 따옴표가 SQL에 영향을 주지 않도록 Base64로 전달
 $json = ConvertTo-Json -InputObject @($records) -Depth 8 -Compress
 $payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))
 $migration = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $projectDirectory 'db/migrations/002_service_source_fields.sql')
@@ -102,10 +103,11 @@ ON CONFLICT (source_system, source_id) DO UPDATE SET
     source_url = COALESCE(EXCLUDED.source_url, services.source_url),
     region_scope = EXCLUDED.region_scope,
     age_conditions = EXCLUDED.age_conditions, income_conditions = EXCLUDED.income_conditions,
+    -- 지원 대상 문구가 바뀌면 기존 검수 결과 무효화
     conditions_review_required = CASE WHEN services.eligibility_text IS DISTINCT FROM EXCLUDED.eligibility_text
         THEN true ELSE services.conditions_review_required END;
 
--- Lock documents before invalidating embeddings for changed source text.
+-- 본문이 바뀐 문서의 기존 청크를 삭제하기 전에 원문 행 잠금
 SELECT d.id FROM documents d JOIN import_records r ON r.source_id = d.source_id
 WHERE d.source_system = '$sourceSystem' FOR UPDATE OF d;
 

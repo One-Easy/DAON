@@ -73,6 +73,7 @@ class PreviewTests(unittest.TestCase):
                 for i, row in enumerate(groups[doc_id]):
                     start, end = row["start_token"], row["end_token"]
                     self.assertEqual(row["chunk_index"], i)
+                    # 겹침은 허용하되 원문 누락과 같은 구간 반복은 차단
                     self.assertTrue(0 <= start <= last < end <= len(ids))
                     self.assertLessEqual(last - start, 50)
                     self.assertEqual(enc.decode_bytes(ids[start:end]), row["content"].encode())

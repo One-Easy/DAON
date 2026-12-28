@@ -27,6 +27,7 @@ if ($KeyFile) {
     $apiKey = $keyMatch.Groups[1].Value
 }
 if (-not $apiKey) { throw 'Set the provider service key environment variable or provide -KeyFile.' }
+# 이미 인코딩된 인증키의 이중 인코딩 방지
 $encodedKey = [uri]::EscapeDataString([uri]::UnescapeDataString($apiKey.Trim()))
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $PSScriptRoot "../data/raw/$sourceName" }
 $runDirectory = Join-Path $OutputDirectory ([guid]::NewGuid().ToString('N'))
@@ -41,6 +42,7 @@ function Save-ApiResponse {
             Invoke-WebRequest -Uri $requestUrl -OutFile $targetPath -TimeoutSec 60 -ErrorAction Stop
             break
         } catch {
+            # 요청 한도 초과 시 남은 상세 조회도 중단
             if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 429) {
                 throw 'API rate/quota limit reached (HTTP 429). Stop and check the portal request allowance.'
             }
@@ -59,6 +61,7 @@ function Save-ApiResponse {
     if (-not $code -or $code.InnerText -notin @('0', '00')) {
         throw "API returned an unsuccessful response in $FileName. Inspect the saved file."
     }
+    # 오류 응답이 적재되지 않도록 검증 후에만 파일명에서 response- 제거
     Move-Item -LiteralPath $targetPath -Destination (Join-Path $runDirectory $FileName)
     return ,$responseXml
 }

@@ -42,11 +42,12 @@ try {
     if ($Action -eq 'backup') {
         Invoke-DaonCompose exec -T db sh -ec 'umask 077; pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-acl --no-comments --no-security-labels -f "$1"' sh $tmp
         Invoke-DaonCompose exec -T db pg_restore --list $tmp | Out-Null
+        # 바이너리 덤프가 텍스트로 변환되지 않도록 파일 그대로 복사
         Invoke-DaonCompose cp "db:$tmp" $path
         (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash | Set-Content -Encoding ascii -LiteralPath $sum
         Write-Host "Saved $path and $sum"
     } else {
-        # createdb fails if the target exists. Never drop or truncate an existing DB.
+        # 같은 이름의 DB가 있으면 복원 중단
         Invoke-DaonCompose cp $path "db:$tmp"
         Invoke-DaonCompose exec -T db pg_restore --list $tmp | Out-Null
         Invoke-DaonCompose exec -T db sh -ec 'createdb -U "$POSTGRES_USER" -T template0 "$1"' sh $Database

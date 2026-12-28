@@ -1,4 +1,4 @@
-"""DAON baseline: preview locally, then optionally embed and persist."""
+"""복지 문서 분할 및 임베딩 저장."""
 import argparse
 import json
 import math
@@ -16,7 +16,7 @@ DIM = 1536
 
 
 def split_text(text, encoding, size=512, overlap=50):
-    """Keep token offsets and move cuts away from partial UTF-8 characters."""
+    """UTF-8 문자가 잘리지 않도록 토큰 경계 조정."""
     if not 0 <= overlap < size or not text.strip():
         raise ValueError("Invalid window or blank document")
     ids = encoding.encode_ordinary(text)
@@ -29,6 +29,7 @@ def split_text(text, encoding, size=512, overlap=50):
             except UnicodeDecodeError:
                 end -= 1
                 continue
+            # 잘라낸 본문을 따로 인코딩하면 토큰 수가 달라질 수 있음
             if len(encoding.encode_ordinary(value)) <= size:
                 break
             end -= 1
@@ -39,6 +40,7 @@ def split_text(text, encoding, size=512, overlap=50):
         if end == len(ids):
             return
         nxt = max(start + 1, end - overlap)
+        # 10으로 시작하는 UTF-8 후속 바이트는 건너뛰고 다음 문자부터 시작
         while nxt < end and encoding.decode_single_token_bytes(ids[nxt])[0] & 0xC0 == 0x80:
             nxt += 1
         start = nxt
@@ -46,6 +48,7 @@ def split_text(text, encoding, size=512, overlap=50):
 
 def embed(client, deployment, texts):
     result = client.embeddings.create(model=deployment, input=texts)
+    # 응답 순서가 달라도 입력 청크에 맞는 벡터를 연결
     rows = sorted(result.data, key=lambda r: r.index)
     if [r.index for r in rows] != list(range(len(texts))):
         raise ValueError("Missing or repeated embedding index")
@@ -60,6 +63,7 @@ def save(conn, docs, rows, vectors):
     if not rows or len(rows) != len(vectors):
         raise ValueError("Incomplete batch")
     with conn.transaction():
+        # 모델 호출 중 원문이 바뀌었으면 이전 본문으로 만든 벡터는 저장하지 않음
         current = conn.execute(
             "SELECT id, content FROM documents WHERE id = ANY(%s) ORDER BY id FOR UPDATE",
             (list(docs),),
@@ -103,7 +107,7 @@ def run(conn, write, limit):
         print(path)
         return
 
-    # Never overwrite or combine an existing baseline without model provenance.
+    # 기존 벡터의 모델을 확인할 수 없어 빈 테이블에만 저장
     if conn.execute("SELECT EXISTS (SELECT 1 FROM chunks)").fetchone()[0]:
         raise RuntimeError("Existing chunks found. Use a fresh baseline DB.")
     from openai import OpenAI
