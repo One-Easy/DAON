@@ -1,4 +1,5 @@
 """질문과 가까운 복지서비스 3건의 원문과 출처 조회."""
+import argparse
 import json
 import os
 import re
@@ -7,6 +8,7 @@ import psycopg
 from dotenv import load_dotenv
 
 from chunk_documents import ROOT, azure_client, embed
+from welfare_display import render
 
 
 def terms(text):
@@ -61,6 +63,9 @@ def search(db, vector, question=""):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--full", action="store_true", help="서비스 문서 전체 표시")
+    args = parser.parse_args()
     load_dotenv(ROOT / ".env", interpolate=False)
     with psycopg.connect(host="127.0.0.1", port=os.getenv("POSTGRES_PORT", "5432"),
                          dbname=os.getenv("POSTGRES_DB", "daon"),
@@ -77,8 +82,13 @@ def main():
         client, deployment = azure_client()
         with client:
             vector = embed(client, deployment, [question])[0]
-        for i, (title, url, content) in enumerate(search(db, vector, question), 1):
-            print(f"\n{i}. {title}\n{url}\n{content}")
+        # 검색 순위는 청크 기준, 화면에는 해당 서비스 문서 표시
+        with db.transaction():
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            for i, (title, url, _, sid, _) in enumerate(ranking(db, vector, question), 1):
+                doc = db.execute("""SELECT content FROM documents WHERE source_id=%s
+                    AND source_url=%s AND source_type='welfare_service'""", (sid, url)).fetchone()
+                print(f"\n{i}. {title}\n{url}\n\n{render(doc[0], args.full)}")
 
 
 if __name__ == "__main__":

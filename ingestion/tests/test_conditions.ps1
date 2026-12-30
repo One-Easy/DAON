@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'normalize_welfare.ps1')
+. (Join-Path $PSScriptRoot '../normalize_welfare.ps1')
 
 function Get-TestConditions([string]$Text) {
     $xml = [xml]'<wantedDtl><tgtrDtlCn /></wantedDtl>'
