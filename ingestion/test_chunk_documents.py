@@ -9,10 +9,16 @@ from chunk_documents import DIM, OUTPUT, ROOT, embed, save, split_text
 from dotenv import load_dotenv
 import psycopg
 import tiktoken
-from search_welfare import search
+from search_welfare import search, home_care
 
 
 class ChunkTests(unittest.TestCase):
+    def test_home_care(self):
+        self.assertTrue(home_care("어린이집에 보내지 않고 집에서 키워요"))
+        self.assertTrue(home_care("어린이집을 이용하지 않는 아이"))
+        self.assertFalse(home_care("어린이집에 보내는데 보육료 지원이 있나요?"))
+        self.assertFalse(home_care("어린이집에 안 다니는데 시간 단위로 맡길 수 있나요?"))
+
     enc = tiktoken.get_encoding("cl100k_base")
 
     def test_round_trip(self):
