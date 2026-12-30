@@ -5,10 +5,11 @@ from collections import defaultdict
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from chunk_documents import DIM, OUTPUT, ROOT, embed, split_text
+from chunk_documents import DIM, OUTPUT, ROOT, embed, save, split_text
 from dotenv import load_dotenv
 import psycopg
 import tiktoken
+from search_welfare import search
 
 
 class ChunkTests(unittest.TestCase):
@@ -49,6 +50,38 @@ class ChunkTests(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("DAON_CHECK_PREVIEW") == "1", "Requires local DB and full preview")
 class PreviewTests(unittest.TestCase):
+    def test_vector_source_lookup(self):
+        load_dotenv(ROOT / ".env", interpolate=False)
+        with psycopg.connect(host="127.0.0.1", port=os.getenv("POSTGRES_PORT", "5432"),
+                             dbname=os.getenv("POSTGRES_DB", "daon"),
+                             user=os.getenv("POSTGRES_USER", "daon"),
+                             password=os.environ["POSTGRES_PASSWORD"]) as conn:
+            # 실제 청크와 분리한 임시 테이블에서 저장과 출처 연결 검증
+            conn.execute("CREATE TEMP TABLE chunks (LIKE public.chunks INCLUDING ALL) ON COMMIT DROP")
+            docs = dict(conn.execute(
+                "SELECT id, content FROM documents WHERE source_type = 'welfare_service' ORDER BY id LIMIT 2"
+            ).fetchall())
+            self.assertEqual(len(docs), 2)
+            with OUTPUT.open(encoding="utf-8") as stream:
+                rows = [r for r in map(json.loads, stream)
+                        if r["document_id"] in docs and r["chunk_index"] == 0]
+            vectors = [[1, 0] + [0] * (DIM - 2), [0, 1] + [0] * (DIM - 2)]
+            save(conn, docs, rows, vectors)
+            for row, vector in zip(rows, vectors, strict=True):
+                hits = search(conn, vector)
+                self.assertEqual(len(hits), 2)
+                self.assertEqual(hits[0][2], row["content"])
+                hit = conn.execute("""
+                    SELECT d.id, c.content, d.title, d.source_url, s.source_url
+                    FROM chunks c JOIN documents d ON d.id = c.document_id
+                    JOIN services s ON s.id = d.service_id
+                    ORDER BY c.embedding <=> %s::vector LIMIT 1
+                """, (json.dumps(vector),)).fetchone()
+                self.assertIsNotNone(hit)
+                self.assertEqual(hit[:2], (row["document_id"], row["content"]))
+                self.assertTrue(hit[2] and hit[3])
+                self.assertEqual(hit[3], hit[4])
+
     def test_all_welfare_documents(self):
         load_dotenv(ROOT / ".env", interpolate=False)
         with psycopg.connect(host="127.0.0.1", port=os.getenv("POSTGRES_PORT", "5432"),

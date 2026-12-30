@@ -110,6 +110,16 @@ def run(conn, write, limit):
     # 기존 벡터의 모델을 확인할 수 없어 빈 테이블에만 저장
     if conn.execute("SELECT EXISTS (SELECT 1 FROM chunks)").fetchone()[0]:
         raise RuntimeError("Existing chunks found. Use a fresh baseline DB.")
+    client, deployment = azure_client()
+    vectors = []
+    with client:
+        for pos in range(0, len(rows), 16):
+            vectors.extend(embed(client, deployment, [r["content"] for r in rows[pos:pos+16]]))
+    save(conn, docs, rows, vectors)
+    print(f"Stored {len(rows)} chunks")
+
+
+def azure_client():
     from openai import OpenAI
     endpoint = os.getenv("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
     deployment = os.getenv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT")
@@ -118,13 +128,8 @@ def run(conn, write, limit):
     if (uri.scheme != "https" or not (uri.hostname or "").endswith(".openai.azure.com")
             or uri.path or uri.query or uri.fragment or uri.username or not deployment or not key):
         raise RuntimeError("Configure the three AZURE_OPENAI settings in .env")
-    vectors = []
-    with OpenAI(base_url=endpoint + "/openai/v1/", api_key=key,
-                max_retries=3, timeout=60) as client:
-        for pos in range(0, len(rows), 16):
-            vectors.extend(embed(client, deployment, [r["content"] for r in rows[pos:pos+16]]))
-    save(conn, docs, rows, vectors)
-    print(f"Stored {len(rows)} chunks")
+    return OpenAI(base_url=endpoint + "/openai/v1/", api_key=key,
+                  max_retries=3, timeout=60), deployment
 
 
 if __name__ == "__main__":
